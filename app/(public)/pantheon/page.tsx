@@ -101,6 +101,7 @@ export default async function PantheonPage({
 
   // ── Assemble all scored players ──────────────────────────────
   type PlayerData = {
+    player_id: string;
     name: string; sport: string; team: string; status: string;
     score: number; dom: string; slug: string; c: number[];
     qualified: boolean; dimsAbove20: number; hasZeroDim: boolean;
@@ -111,6 +112,7 @@ export default async function PantheonPage({
     const p  = playerMap[r.player_id] ?? {};
     const sp = p.sport ?? {};
     return {
+      player_id:   r.player_id ?? "",
       name:        `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || "—",
       sport:       sp.sport_name ?? "—",
       team:        teamMap[p.known_for_team_id ?? ""] ?? "—",
@@ -149,31 +151,36 @@ export default async function PantheonPage({
     honorRoll.push(...sportPlayers.slice(0, max));
   }
 
-  // ── Mock data ─────────────────────────────────────────────────
+  // ── Client type (strip internal _popularity field) ───────────
   type ClientPlayerData = Omit<PlayerData, "_popularity">;
 
+  // ── Mock data (illustrative fallback) ────────────────────────
   const MOCK_PANTHELETES: ClientPlayerData[] = [
-    { name: "Billie Jean King", sport: "Tennis", team: "Multiple", status: "retired", score: 1277, dom: "Pioneer", slug: "billie-jean-king", c: [100,100,100,100,47,64], qualified: true,  dimsAbove20: 6, hasZeroDim: false },
+    { player_id: "mock-1", name: "Billie Jean King", sport: "Tennis", team: "Multiple", status: "retired", score: 1277, dom: "Pioneer", slug: "billie-jean-king", c: [100,100,100,100,47,64], qualified: true,  dimsAbove20: 6, hasZeroDim: false },
   ];
 
   const MOCK_HONOR_ROLL: ClientPlayerData[] = [
-    { name: "Serena Williams",         sport: "Tennis",       team: "Multiple",       status: "retired", score: 780,  dom: "Champion", slug: "serena-williams",         c: [100,30,58,22,14,88],  qualified: false, dimsAbove20: 5, hasZeroDim: false },
-    { name: "Pat Summitt",             sport: "Basketball",   team: "Tennessee",      status: "retired", score: 734,  dom: "Sage",     slug: "pat-summitt",             c: [14,31,100,30,100,18], qualified: false, dimsAbove20: 4, hasZeroDim: false },
-    { name: "Babe Didrikson Zaharias", sport: "Golf",         team: "Multiple",       status: "retired", score: 700,  dom: "Champion", slug: "babe-didrikson-zaharias", c: [88,60,74,14,10,34],  qualified: false, dimsAbove20: 4, hasZeroDim: false },
-    { name: "Althea Gibson",           sport: "Tennis",       team: "Multiple",       status: "retired", score: 710,  dom: "Pioneer",  slug: "althea-gibson",           c: [100,70,56,18,14,26], qualified: false, dimsAbove20: 4, hasZeroDim: false },
-    { name: "Simone Biles",            sport: "Gymnastics",   team: "USA Gymnastics", status: "active",  score: 682,  dom: "Champion", slug: "simone-biles",            c: [95,33,23,51,14,57],  qualified: false, dimsAbove20: 5, hasZeroDim: false },
-    { name: "Martina Navratilova",     sport: "Tennis",       team: "Multiple",       status: "retired", score: 655,  dom: "Champion", slug: "martina-navratilova",     c: [100,14,74,18,22,34], qualified: false, dimsAbove20: 4, hasZeroDim: false },
-    { name: "Mia Hamm",                sport: "Soccer",       team: "USA",            status: "retired", score: 590,  dom: "Champion", slug: "mia-hamm",                c: [100,22,34,22,10,48], qualified: false, dimsAbove20: 5, hasZeroDim: false },
-    { name: "Lisa Leslie",             sport: "Basketball",   team: "LA Sparks",      status: "retired", score: 533,  dom: "Legend",   slug: "lisa-leslie",             c: [100,4,58,11,14,26],  qualified: false, dimsAbove20: 3, hasZeroDim: false },
-    { name: "Cynthia Cooper",          sport: "Basketball",   team: "Houston Comets", status: "retired", score: 292,  dom: "Champion", slug: "cynthia-cooper",          c: [58,3,22,9,8,17],     qualified: false, dimsAbove20: 2, hasZeroDim: false },
+    { player_id: "mock-2",  name: "Serena Williams",         sport: "Tennis",       team: "Multiple",       status: "retired", score: 780,  dom: "Champion", slug: "serena-williams",         c: [100,30,58,22,14,88],  qualified: false, dimsAbove20: 5, hasZeroDim: false },
+    { player_id: "mock-3",  name: "Pat Summitt",             sport: "Basketball",   team: "Tennessee",      status: "retired", score: 734,  dom: "Sage",     slug: "pat-summitt",             c: [14,31,100,30,100,18], qualified: false, dimsAbove20: 4, hasZeroDim: false },
+    { player_id: "mock-4",  name: "Babe Didrikson Zaharias", sport: "Golf",         team: "Multiple",       status: "retired", score: 700,  dom: "Champion", slug: "babe-didrikson-zaharias", c: [88,60,74,14,10,34],  qualified: false, dimsAbove20: 4, hasZeroDim: false },
+    { player_id: "mock-5",  name: "Althea Gibson",           sport: "Tennis",       team: "Multiple",       status: "retired", score: 710,  dom: "Pioneer",  slug: "althea-gibson",           c: [100,70,56,18,14,26], qualified: false, dimsAbove20: 4, hasZeroDim: false },
+    { player_id: "mock-6",  name: "Simone Biles",            sport: "Gymnastics",   team: "USA Gymnastics", status: "active",  score: 682,  dom: "Champion", slug: "simone-biles",            c: [95,33,23,51,14,57],  qualified: false, dimsAbove20: 5, hasZeroDim: false },
+    { player_id: "mock-7",  name: "Martina Navratilova",     sport: "Tennis",       team: "Multiple",       status: "retired", score: 655,  dom: "Champion", slug: "martina-navratilova",     c: [100,14,74,18,22,34], qualified: false, dimsAbove20: 4, hasZeroDim: false },
+    { player_id: "mock-8",  name: "Mia Hamm",                sport: "Soccer",       team: "USA",            status: "retired", score: 590,  dom: "Champion", slug: "mia-hamm",                c: [100,22,34,22,10,48], qualified: false, dimsAbove20: 5, hasZeroDim: false },
+    { player_id: "mock-9",  name: "Lisa Leslie",             sport: "Basketball",   team: "LA Sparks",      status: "retired", score: 533,  dom: "Legend",   slug: "lisa-leslie",             c: [100,4,58,11,14,26],  qualified: false, dimsAbove20: 3, hasZeroDim: false },
+    { player_id: "mock-10", name: "Cynthia Cooper",          sport: "Basketball",   team: "Houston Comets", status: "retired", score: 292,  dom: "Champion", slug: "cynthia-cooper",          c: [58,3,22,9,8,17],     qualified: false, dimsAbove20: 2, hasZeroDim: false },
   ];
+
+  // Strip _popularity before passing to client
+  const clientPantheletes: ClientPlayerData[] = pantheletes.map(({ _popularity, ...rest }) => rest);
+  const clientHonorRoll: ClientPlayerData[]   = honorRoll.map(({ _popularity, ...rest }) => rest);
 
   return (
     <>
       <Nav activePage="pantheon" />
       <PantheonClient
-        pantheletes={isIllustrative ? MOCK_PANTHELETES : pantheletes}
-        honorRoll={isIllustrative ? MOCK_HONOR_ROLL : honorRoll}
+        pantheletes={isIllustrative ? MOCK_PANTHELETES : clientPantheletes}
+        honorRoll={isIllustrative ? MOCK_HONOR_ROLL : clientHonorRoll}
         isIllustrative={isIllustrative}
         memberTier={memberTier}
         canLegacy={canLegacy}

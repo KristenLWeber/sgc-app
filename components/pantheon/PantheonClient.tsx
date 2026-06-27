@@ -20,6 +20,7 @@ const DC: Record<Dim, string> = {
 const THRESHOLD = 1875;
 
 type PlayerData = {
+  player_id: string;
   name: string; sport: string; team: string; status: string;
   score: number; dom: string; slug: string; c: number[];
   qualified: boolean; dimsAbove20: number; hasZeroDim: boolean;
@@ -132,10 +133,10 @@ function RollTable({
     width: i === 0 ? 28 : i === 2 ? 90 : i === 3 ? 220 : i === 4 ? 110 : i === 5 ? 60 : undefined,
   });
 
-  function renderRow(p: PlayerData, rank: number, globalIdx: number) {
+  function PlayerRow({ p, rank, globalIdx }: { p: PlayerData; rank: number; globalIdx: number }) {
     const pcts = pctOfTotal(p.c);
     return (
-      <tr key={globalIdx}
+      <tr
         style={{
           borderBottom: "1px solid #e0d8d0",
           background: p.qualified ? "rgba(232,180,76,0.05)" : "transparent",
@@ -218,7 +219,7 @@ function RollTable({
         {pantheletes.map((p) => {
           globalRank++;
           const idx = allPlayers.findIndex(pl => pl.slug === p.slug);
-          return renderRow(p, globalRank, idx >= 0 ? idx : globalRank - 1);
+          return <PlayerRow key={p.player_id} p={p} rank={globalRank} globalIdx={idx >= 0 ? idx : globalRank - 1} />;
         })}
 
         {/* ── Honor Roll section header ── */}
@@ -262,7 +263,7 @@ function RollTable({
             {sportGroups[sport].map((p) => {
               globalRank++;
               const idx = allPlayers.findIndex(pl => pl.slug === p.slug);
-              return renderRow(p, globalRank, idx >= 0 ? idx : globalRank - 1);
+              return <PlayerRow key={p.player_id} p={p} rank={globalRank} globalIdx={idx >= 0 ? idx : globalRank - 1} />;
             })}
           </React.Fragment>
         ))}
@@ -575,7 +576,7 @@ export default function PantheonClient({
                   <span style={{ fontSize: 8, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 8, color: "white", background: DC[dim] }}>{dim}</span>
                 </div>
                 {top5.map((p, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", borderBottom: i < 4 ? "1px solid rgba(224,216,208,0.5)" : "none" }}>
+                  <div key={p.player_id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", borderBottom: i < 4 ? "1px solid rgba(224,216,208,0.5)" : "none" }}>
                     <span style={{ fontSize: 9, fontWeight: 800, color: "#8a8580", width: 14 }}>{i + 1}</span>
                     <span style={{ flex: 1, fontSize: 11, color: "#3d3935", fontWeight: 600 }}>{p.name}</span>
                     <span style={{ fontSize: 9, fontWeight: 800, padding: "2px 8px", borderRadius: 8, color: "white", background: DC[dim] }}>{p.c[idx]}%</span>
@@ -614,7 +615,7 @@ export default function PantheonClient({
                       style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", color: "white", fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 12, fontWeight: 700, padding: "6px 12px", borderRadius: 8, cursor: "pointer", outline: "none" }}
                     >
                       {allPlayers.map((pl, i) => (
-                        <option key={i} value={i} style={{ background: "#3d3935" }}>{pl.name}</option>
+                        <option key={pl.player_id} value={i} style={{ background: "#3d3935" }}>{pl.name}</option>
                       ))}
                     </select>
                     <span style={{ fontSize: 9, fontWeight: 800, padding: "3px 10px", borderRadius: 8, color: "white", background: DC[p.dom as Dim] ?? "#888" }}>{p.dom}</span>
@@ -724,10 +725,10 @@ export default function PantheonClient({
               {explorerResults.length === 0 ? (
                 <div style={{ padding: 32, textAlign: "center", color: "#8a8580", fontStyle: "italic", fontSize: 13 }}>No players match these criteria — try loosening the filters.</div>
               ) : (
-                explorerResults.map((p, i) => {
+                explorerResults.map((p) => {
                   const top3 = DIMS.map((d, j) => ({ d, v: p.c[j] })).sort((a, b) => b.v - a.v).slice(0, 3);
                   return (
-                    <a key={i} href={`/player/${p.slug}`} style={s.resultCard}>
+                    <a key={p.player_id} href={`/player/${p.slug}`} style={s.resultCard}>
                       <div style={{ width: 36, height: 36, borderRadius: "50%", background: (DC[p.dom as Dim] ?? "#888") + "18", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                         <span style={{ fontSize: 16, color: DC[p.dom as Dim] ?? "#888" }}>◆</span>
                       </div>

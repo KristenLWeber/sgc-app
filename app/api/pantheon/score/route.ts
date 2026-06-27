@@ -58,13 +58,15 @@ export async function POST(req: NextRequest) {
     });
   }
 
+
   // Score all players
   const summary = await scoreAllPlayers();
 
   return NextResponse.json({
-    message:     "Scoring complete",
+    message:     "Scoring and Honor Roll classification complete",
     processed:   summary.processed,
     pantheletes: summary.pantheletes,
+    honorRoll:   summary.honorRoll,
     errors:      summary.errors,
   });
 }

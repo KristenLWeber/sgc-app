@@ -1,5 +1,5 @@
 // lib/pantheon/score.ts
-// SGC Pantheon Scoring Engine — v2.0 Architecture
+// SGC Pantheon Scoring Engine — v2.1
 //
 // Dimension ceilings (LOCKED):
 //   Champion  = 500  · HARD CAP · no A+ bonuses
@@ -14,6 +14,11 @@
 // Breadth gate:   ≥ 4 dims where capped_score >= 20% of ceiling
 //                 (Champion: 20% of 500 = 100 pts)
 //                 (Others:   20% of 300 =  60 pts)
+//
+// Honor Roll (Phase 2 of scoreAllPlayers):
+//   - total_score >= 1,250 OR
+//   - Top N per sport by popularity tier OR
+//   - Top 5 per dimension leaderboard
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -32,8 +37,17 @@ const DIMENSION_CEILINGS: Record<Dimension, number> = {
 
 const HARD_CAP_DIMS: Dimension[] = ["Champion"];
 
-const PANTHELETE_SCORE_GATE = 1875;
-const BREADTH_GATE_MIN_DIMS = 4;
+const PANTHELETE_SCORE_GATE  = 1875;
+const BREADTH_GATE_MIN_DIMS  = 4;
+const HONOR_ROLL_SCORE_GATE  = 1250;
+
+const HONOR_ROLL_MIN_BY_POPULARITY: Record<number, number> = {
+  5: 10,
+  4: 7,
+  3: 5,
+  2: 3,
+  1: 2,
+};
 
 type ScoringMethod =
   | "fixed"
@@ -70,11 +84,13 @@ type PlayerAchievement = {
 type OlympicTierRow = {
   opportunity_tier: string;
   gold_1st: number;
-  gold_2nd: number;
-  gold_3rd: number;
-  gold_4th_plus: number;
+  gold_2nd: number | null;
+  gold_3rd: number | null;
+  gold_4th_plus: number | null;
   silver_1st: number;
+  silver_2nd: number | null;
   bronze_1st: number;
+  bronze_2nd: number | null;
 };
 
 type IntlTierRow = OlympicTierRow & {
@@ -91,9 +107,9 @@ type ScoringRuleRow = {
 };
 
 type TenureTierRow = {
-  milestone_years: number;
-  tier_level: number;
-  milestone_pts: number;
+  tier_level: string;
+  years_threshold: number;
+  pts_at_milestone: number;
 };
 
 type DimensionScore = {
@@ -148,9 +164,9 @@ async function loadRefTables(supabase: ReturnType<typeof createClient>): Promise
     db.from("pantheon_intl_tier" as any).select("*"),
     db.from("pantheon_layer3_multiplier" as any).select("games_number, multiplier"),
     db.from("pantheon_scoring_rule" as any).select("achievement_id, instance_number, modifier_type, base_pts, modifier_value, cap_at"),
-    db.from("pantheon_coaching_tier" as any).select("milestone_years, tier_level, milestone_pts").order("tier_level").order("milestone_years"),
-    db.from("pantheon_broadcast_tier" as any).select("milestone_years, tier_level, milestone_pts").order("tier_level").order("milestone_years"),
-    db.from("pantheon_fo_tier" as any).select("milestone_years, tier_level, milestone_pts").order("tier_level").order("milestone_years"),
+    db.from("pantheon_coaching_tier" as any).select("tier_level, years_threshold, pts_at_milestone").order("tier_level").order("years_threshold"),
+    db.from("pantheon_broadcast_tier" as any).select("tier_level, years_threshold, pts_at_milestone").order("tier_level").order("years_threshold"),
+    db.from("pantheon_fo_tier" as any).select("tier_level, years_threshold, pts_at_milestone").order("tier_level").order("years_threshold"),
   ]);
 
   const olympicTiers = new Map<string, OlympicTierRow>(
@@ -259,10 +275,13 @@ function scoreTenure(tierRows: TenureTierRow[], pa: PlayerAchievement): number {
     if (tierMatch)  tierLevel = parseInt(tierMatch[1]);
   }
 
+  const TIER_ROMAN: Record<number, string> = { 1: "I", 2: "II", 3: "III" };
+  const tierRoman = TIER_ROMAN[tierLevel] ?? "I";
+
   const relevantRows = tierRows.filter(
-    (r) => r.tier_level === tierLevel && r.milestone_years <= years
+    (r) => r.tier_level === tierRoman && Number(r.years_threshold) <= years
   );
-  return relevantRows.reduce((sum, r) => sum + Number(r.milestone_pts ?? 0), 0);
+  return relevantRows.reduce((sum, r) => sum + Number(r.pts_at_milestone ?? 0), 0);
 }
 
 // ── Main scoring function ────────────────────────────────────
@@ -315,7 +334,7 @@ export async function calculatePantheonScore(
     return null;
   }
 
-  // ── Score each achievement ────────────────────────────────────
+  // ── Score each achievement ───────────────────────────────
   const dimRawScores: Record<Dimension, number> = {
     Champion: 0, Pioneer: 0, Legend: 0, Advocate: 0, Sage: 0, Muse: 0,
   };
@@ -327,12 +346,12 @@ export async function calculatePantheonScore(
 
     let pts = 0;
     switch (method) {
-      case "fixed":            pts = scoreFixed(ref, pa);              break;
-      case "olympic_tier":     pts = scoreOlympic(ref, pa, false);     break;
-      case "intl_tier":        pts = scoreOlympic(ref, pa, true);      break;
+      case "fixed":            pts = scoreFixed(ref, pa);               break;
+      case "olympic_tier":     pts = scoreOlympic(ref, pa, false);      break;
+      case "intl_tier":        pts = scoreOlympic(ref, pa, true);       break;
       case "coaching_tenure":  pts = scoreTenure(ref.coachingTiers, pa);  break;
       case "broadcast_tenure": pts = scoreTenure(ref.broadcastTiers, pa); break;
-      case "fo_tenure":        pts = scoreTenure(ref.foTiers, pa);     break;
+      case "fo_tenure":        pts = scoreTenure(ref.foTiers, pa);      break;
       default: pts = 0;
     }
 
@@ -341,15 +360,15 @@ export async function calculatePantheonScore(
     }
   }
 
-  // ── Apply ceilings — explicit Number() coercion on every value ──
+  // ── Apply ceilings ───────────────────────────────────────
   const dimensionScores: DimensionScore[] = (Object.keys(DIMENSION_CEILINGS) as Dimension[]).map(
     (dim) => {
-      const ceiling    = Number(DIMENSION_CEILINGS[dim] ?? 0);
-      const raw        = Number(dimRawScores[dim] ?? 0);
-      const isHardCap  = HARD_CAP_DIMS.includes(dim);
-      const capped     = Math.min(raw, ceiling);
-      const isAPlus    = !isHardCap && raw > ceiling;
-      const pctCeiling = ceiling > 0 ? (capped / ceiling) * 100 : 0;
+      const ceiling   = Number(DIMENSION_CEILINGS[dim] ?? 0);
+      const raw       = Number(dimRawScores[dim] ?? 0);
+      const isHardCap = HARD_CAP_DIMS.includes(dim);
+      const capped    = isHardCap ? Math.min(raw, ceiling) : raw;
+      const isAPlus   = !isHardCap && raw > ceiling;
+      const pctCeiling = ceiling > 0 ? (raw / ceiling) * 100 : 0;
       return {
         dimension:    dim,
         raw_score:    raw,
@@ -360,7 +379,7 @@ export async function calculatePantheonScore(
     }
   );
 
-  // ── Summary metrics ───────────────────────────────────────────
+  // ── Summary metrics ──────────────────────────────────────
   const totalScore = dimensionScores.reduce((s, d) => s + d.capped_score, 0);
 
   const dominant = dimensionScores.reduce((best, d) =>
@@ -379,7 +398,7 @@ export async function calculatePantheonScore(
     dimsAbove20pct >= BREADTH_GATE_MIN_DIMS &&
     !hasZeroDim;
 
-  // ── Upsert pantheon_player_score ─────────────────────────────
+  // ── Upsert pantheon_player_score ─────────────────────────
   const scoreUpserts = dimensionScores.map((d) => ({
     player_id:    playerId,
     dimension:    d.dimension,
@@ -397,7 +416,7 @@ export async function calculatePantheonScore(
     console.error(`[score.ts] Failed to upsert player_score for ${playerId}:`, scoreErr);
   }
 
-  // ── Upsert pantheon_player_summary ───────────────────────────
+  // ── Upsert pantheon_player_summary ───────────────────────
   function dimPct(dim: Dimension): number {
     const d = dimensionScores.find((ds) => ds.dimension === dim);
     return d ? Math.round(Number(d.pct_ceiling ?? 0)) : 0;
@@ -416,6 +435,8 @@ export async function calculatePantheonScore(
     dims_above_20pct:   dimsAbove20pct,
     has_zero_dim:       hasZeroDim,
     is_panthelete:      isPanthelete,
+    // is_pan_honor_roll intentionally NOT set here —
+    // Honor Roll classification runs in Phase 2 of scoreAllPlayers()
   };
 
   const { error: summaryErr } = await (await supabase)
@@ -451,28 +472,43 @@ export async function calculatePantheonScore(
   return result;
 }
 
-// ── Score all players ────────────────────────────────────────
+// ── Score all players + Honor Roll classification ────────────
 
 export async function scoreAllPlayers(): Promise<{
   processed: number;
   pantheletes: number;
+  honorRoll: number;
   errors: number;
 }> {
   const db = await createClient();
 
-  const { data: playerRowsRaw } = await db
-    .from("player_achievement" as any)
-    .select(`
-      player_id,
-      achievement:achievement_id ( is_pantheon )
-    `)
-    .eq("achievement.is_pantheon", true);
+  // ── PHASE 1: Score all players ───────────────────────────
+  const PAGE_SIZE = 1000;
+  const allPlayerIds = new Set<string>();
+  let from = 0;
 
-  const playerIds = [
-    ...new Set(((playerRowsRaw ?? []) as any[]).map((r: any) => r.player_id as string)),
-  ];
+  while (true) {
+    const { data, error } = await db
+      .from("player_achievement" as any)
+      .select("player_id, achievement_id")
+      .range(from, from + PAGE_SIZE - 1);
 
-  console.log(`[score.ts] Scoring ${playerIds.length} players...`);
+    if (error) {
+      console.error("[score.ts] Error fetching player_achievement page:", error);
+      break;
+    }
+
+    const rows = (data ?? []) as any[];
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      if (r.player_id) allPlayerIds.add(r.player_id as string);
+    }
+    if (rows.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  const playerIds = [...allPlayerIds];
+  console.log(`[score.ts] Phase 1: Scoring ${playerIds.length} players...`);
 
   let processed = 0;
   let pantheletes = 0;
@@ -491,9 +527,113 @@ export async function scoreAllPlayers(): Promise<{
     }
   }
 
+  console.log(`[score.ts] Phase 1 complete: ${processed} scored, ${pantheletes} Pantheletes, ${errors} errors`);
+
+  // ── PHASE 2: Honor Roll classification ───────────────────
+  // Reset all is_pan_honor_roll flags — clean slate each run
+  const { error: resetErr } = await (db
+    .from("pantheon_player_summary" as any) as any)
+    .update({ is_pan_honor_roll: false })
+    .eq("is_panthelete", false);
+
+  if (resetErr) {
+    console.error("[score.ts] Failed to reset honor roll flags:", resetErr);
+  }
+
+  // Fetch all non-Panthelete summaries with sport popularity
+  const { data: summariesRaw, error: sumErr } = await db
+    .from("pantheon_player_summary" as any)
+    .select(`
+      player_id,
+      total_score,
+      champion_pct, pioneer_pct, legend_pct,
+      advocate_pct, sage_pct, muse_pct,
+      player:player_id (
+        sport:primary_sport_id ( sport_name, popularity )
+      )
+    `)
+    .eq("is_panthelete", false);
+
+  if (sumErr || !summariesRaw) {
+    console.error("[score.ts] Failed to fetch summaries for Honor Roll classification:", sumErr);
+    return { processed, pantheletes, honorRoll: 0, errors };
+  }
+
+  const summaries = (summariesRaw as any[]).map((s: any) => ({
+    player_id:    s.player_id as string,
+    total_score:  Number(s.total_score  ?? 0),
+    sport_name:   (s.player as any)?.sport?.sport_name ?? null,
+    popularity:   Number((s.player as any)?.sport?.popularity ?? 1),
+    champion_pct: Number(s.champion_pct ?? 0),
+    pioneer_pct:  Number(s.pioneer_pct  ?? 0),
+    legend_pct:   Number(s.legend_pct   ?? 0),
+    advocate_pct: Number(s.advocate_pct ?? 0),
+    sage_pct:     Number(s.sage_pct     ?? 0),
+    muse_pct:     Number(s.muse_pct     ?? 0),
+  }));
+
+  const honorRollIds = new Set<string>();
+
+  // Rule 1: Hard score threshold
+  for (const s of summaries) {
+    if (s.total_score >= HONOR_ROLL_SCORE_GATE) {
+      honorRollIds.add(s.player_id);
+    }
+  }
+
+  // Rule 2: Sport popularity-tier minimums
+  const bySport: Record<string, typeof summaries> = {};
+  for (const s of summaries) {
+    const key = s.sport_name ?? "__unknown__";
+    if (!bySport[key]) bySport[key] = [];
+    bySport[key].push(s);
+  }
+
+  for (const players of Object.values(bySport)) {
+    const popularity = players[0]?.popularity ?? 1;
+    const minCount   = HONOR_ROLL_MIN_BY_POPULARITY[popularity] ?? 2;
+    const sorted     = [...players].sort((a, b) => b.total_score - a.total_score);
+    for (const p of sorted.slice(0, minCount)) {
+      honorRollIds.add(p.player_id);
+    }
+  }
+
+  // Rule 3: Dimension leaderboard auto-elevation (top 5 per dimension)
+  const DIM_PCT_KEYS = [
+    "champion_pct", "pioneer_pct", "legend_pct",
+    "advocate_pct", "sage_pct",    "muse_pct",
+  ] as const;
+
+  for (const dim of DIM_PCT_KEYS) {
+    const top5 = [...summaries]
+      .filter((s) => s[dim] > 0)
+      .sort((a, b) => b[dim] - a[dim])
+      .slice(0, 5);
+    for (const p of top5) {
+      honorRollIds.add(p.player_id);
+    }
+  }
+
+  // Write Honor Roll flags in batches
+  const honorRollArr = [...honorRollIds];
+  console.log(`[score.ts] Phase 2: ${honorRollArr.length} Honor Roll players identified`);
+
+  const BATCH_SIZE = 100;
+  for (let i = 0; i < honorRollArr.length; i += BATCH_SIZE) {
+    const batch = honorRollArr.slice(i, i + BATCH_SIZE);
+    const { error: hrErr } = await (db
+      .from("pantheon_player_summary" as any) as any)
+      .update({ is_pan_honor_roll: true })
+      .in("player_id", batch);
+
+    if (hrErr) {
+      console.error(`[score.ts] Failed to set honor roll batch ${Math.floor(i / BATCH_SIZE) + 1}:`, hrErr);
+    }
+  }
+
   console.log(
-    `[score.ts] Complete: ${processed} scored, ${pantheletes} Pantheletes, ${errors} errors`
+    `[score.ts] Complete: ${processed} scored · ${pantheletes} Pantheletes · ${honorRollArr.length} Honor Roll · ${errors} errors`
   );
 
-  return { processed, pantheletes, errors };
+  return { processed, pantheletes, honorRoll: honorRollArr.length, errors };
 }

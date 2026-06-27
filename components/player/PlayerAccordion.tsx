@@ -76,18 +76,19 @@ function formatBirthdate(dateStr: string | null) {
   });
 }
 
-function getDisplayName(p: Player) {
-  return p.preferred_name ?? `${p.first_name} ${p.last_name}`;
-}
 
-function getLetterKey(p: Player) {
-  return p.last_name.charAt(0).toUpperCase();
+function getDisplayName(p: Player) {
+  return `${p.first_name} ${p.last_name}`;
 }
 
 function getSortKey(p: Player) {
   return p.last_name.toLowerCase() + p.first_name.toLowerCase();
 }
 
+
+function getLetterKey(p: Player) {
+  return p.last_name.charAt(0).toUpperCase();
+}
 // ── PlayerRow ─────────────────────────────────────────────────
 
 function PlayerRow({

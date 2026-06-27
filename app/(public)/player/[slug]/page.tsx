@@ -89,7 +89,7 @@ export default async function PlayerSlugPage({
     memberTier = tier ?? "story";
   }
 
-  // ── 1. Player — now includes primary_sport_id ─────────────
+  // ── 1. Player ─────────────────────────────────────────────
   const { data: playerRaw } = await supabase
     .from("player")
     .select(`
@@ -107,7 +107,6 @@ export default async function PlayerSlugPage({
   const player = playerRaw as any;
   if (!player) notFound();
 
-  // Sport from primary_sport_id — simple and reliable
   const primarySport     = player.sport ?? {};
   const primarySportName = primarySport.sport_name ?? null;
   const primarySportIcon = primarySport.icon ?? null;
@@ -376,27 +375,29 @@ export default async function PlayerSlugPage({
     .limit(12);
   const galleryCards = (galleryRaw ?? []) as any[];
 
+  // ── 9. Pantheon status ────────────────────────────────────
+  const { data: pantheonRaw } = await supabase
+    .from("pantheon_player_summary")
+    .select("is_panthelete, is_pan_honor_roll, total_score, dominant_dimension")
+    .eq("player_id", player.player_id)
+    .limit(1);
+  const pantheon      = (pantheonRaw as any)?.[0] ?? null;
+  const isPanthelete  = (pantheon as any)?.is_panthelete     ?? false;
+  const isHonorRoll   = (pantheon as any)?.is_pan_honor_roll ?? false;
+
   // ── Derived values ────────────────────────────────────────
-  const displayName  = player.preferred_name ?? `${player.first_name} ${player.last_name}`;
+  // LOCKED: always use first_name + last_name — preferred_name is internal only
+  const displayName  = `${player.first_name} ${player.last_name}`;
   const isDeceased   = player.is_deceased ?? false;
   const statusLabel  = isDeceased ? "Deceased" : STATUS_LABELS[player.player_status] ?? player.player_status;
   const zodiac       = getZodiac(player.birthdate);
   const canChronicle = canAccess(memberTier, "chronicle");
   const canLegacy    = canAccess(memberTier, "legacy");
 
-  const { data: pantheonRaw } = await supabase
-    .from("pantheon_player_summary")
-    .select("is_panthelete, total_score, dominant_dimension")
-    .eq("player_id", player.player_id)
-    .limit(1);
-  const pantheon     = (pantheonRaw as any)?.[0] ?? null;
-  const isPanthelete = (pantheon as any)?.is_panthelete ?? false;
-
   const formatDate = (d: string) => new Date(d).toLocaleDateString("en-US", {
     month: "long", day: "numeric", year: "numeric",
   });
 
-  // ── Hero meta — now uses primary sport directly ───────────
   const heroMeta: string[] = [];
   const knownForTeam = player.known_for_team?.team_name ?? mostRecent?.team_name ?? null;
   if (knownForTeam) heroMeta.push(knownForTeam);
@@ -407,7 +408,6 @@ export default async function PlayerSlugPage({
   }
   heroMeta.push(statusLabel);
 
-  // Sport icon: primary sport first, fall back to most recent team season
   const heroSportIcon = primarySportIcon ?? mostRecent?.sport_icon ?? "🏅";
 
   return (
@@ -475,8 +475,6 @@ export default async function PlayerSlugPage({
         .gallery-upgrade-title { font-family: var(--font-display); font-size: 13px; color: var(--slate); line-height: 1.2; }
         .gallery-upgrade-desc { font-size: 9px; color: var(--slate-soft); line-height: 1.4; }
         .gallery-upgrade-btn { font-size: 9px; font-weight: 800; padding: 5px 12px; border-radius: 20px; background: #9b88c4; color: white; text-decoration: none; display: inline-block; }
-        .ach-intro { font-size: 12px; color: var(--slate-soft); line-height: 1.6; margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; background: var(--soft-cream); border-left: 3px solid #34567A; }
-        .ach-intro strong { color: var(--slate); }
         .ach-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 16px; }
         .ach-chip { font-size: 10px; font-weight: 700; padding: 3px 9px 3px 7px; border-radius: 20px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: default; }
         .chip-i{background:#F2E3EB;color:#8B2252;border:1px solid rgba(139,34,82,0.2);}
@@ -570,15 +568,60 @@ export default async function PlayerSlugPage({
                 </div>
               )}
             </div>
+
+            {/* ── PANTHEON BUTTON — 3 states (LOCKED) ── */}
             {isPanthelete ? (
-              <a href={`/pantheon?player=${player.slug}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.75rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#e8b44c", textDecoration: "none", padding: "5px 14px", border: "1px solid rgba(232,180,76,0.35)", borderRadius: 20, background: "rgba(232,180,76,0.08)", marginTop: 8, zIndex: 1 }}>
-                ★ View Pantheon Profile →
-              </a>
-            ) : canLegacy ? (
-              <a href={`/pantheon?player=${player.slug}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "0.75rem", fontWeight: 600, color: "rgba(255,255,255,0.5)", textDecoration: "none", padding: "5px 14px", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 20, marginTop: 8, zIndex: 1 }}>
+              <a
+                href={`/pantheon?player=${player.slug}`}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 8,
+                  fontSize: "0.75rem", fontWeight: 800, letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  color: "#1a1714",
+                  textDecoration: "none",
+                  padding: "6px 16px", borderRadius: 20,
+                  background: "linear-gradient(135deg, #e8b44c 0%, #c9943a 100%)",
+                  border: "1px solid rgba(232,180,76,0.6)",
+                  boxShadow: "0 2px 8px rgba(232,180,76,0.35)",
+                  marginTop: 8, zIndex: 1,
+                }}
+              >
                 ★ Pantheon →
               </a>
-            ) : null}
+            ) : isHonorRoll ? (
+              <a
+                href={`/pantheon?player=${player.slug}`}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 8,
+                  fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "white",
+                  textDecoration: "none",
+                  padding: "6px 16px", borderRadius: 20,
+                  background: "#d97757",
+                  border: "1px solid rgba(217,119,87,0.5)",
+                  marginTop: 8, zIndex: 1,
+                }}
+              >
+                ★ Honor Roll →
+              </a>
+            ) : (
+              <span
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 8,
+                  fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "rgba(255,255,255,0.2)",
+                  padding: "6px 16px", borderRadius: 20,
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  marginTop: 8, zIndex: 1,
+                  cursor: "default",
+                }}
+              >
+                ★ Pantheon
+              </span>
+            )}
           </div>
 
           {/* ── 2. ABOUT ── */}
@@ -743,64 +786,62 @@ export default async function PlayerSlugPage({
             <div className="pp-section">
               <div className="pp-section-label">Achievements</div>
               {canChronicle ? (
-                <>
-                  <div className="tier-groups">
-                    {sortedTiers.map(([tierCode, tierData]) => {
-                      const allCats     = Object.entries(tierData.categories);
-                      const lvl3Cats    = allCats.filter(([, rows]) => rows.some((r: any) => r.level === 3)).map(([cat]) => cat);
-                      const visibleCats = allCats.filter(([, rows]) => rows.some((r: any) => r.level <= (canLegacy ? 3 : 2)));
-                      const totalCount  = Object.values(tierData.categories).flat().length;
-                      const tcl = tierCode.toLowerCase();
-                      return (
-                        <details key={tierCode} className="tier-group" open>
-                          <summary className="tier-hdr" style={{ listStyle: "none" }}>
-                            <span className={`tier-badge b-${tcl}`}>{tierCode}</span>
-                            <span className="tier-name">{tierData.tier_name}</span>
-                            <span className="tier-count">{totalCount}</span>
-                            <span className="tier-chev">▾</span>
-                          </summary>
-                          <div className="tier-body">
-                            {visibleCats
-                              .sort((a, b) => ((a[1][0] as any)?.category_sort ?? 99) - ((b[1][0] as any)?.category_sort ?? 99))
-                              .map(([catName, rows]) => {
-                                const catIcon      = (rows[0] as any)?.category_icon ?? null;
-                                const filteredRows = (rows as any[]).filter((r: any) => r.level <= 2 || canLegacy);
-                                const grouped      = groupAchievementRows(filteredRows);
-                                return (
-                                  <div key={catName}>
-                                    <div className="cat-hdr">{catName}</div>
-                                    {grouped.map((a: any, i: number) => (
-                                      <div key={i} className="honor-row">
-                                        {catIcon && <div className={`honor-icon ic-${tcl}`}>{catIcon}</div>}
-                                        <div className="honor-info">
-                                          <div className="honor-name">{a.achievement_name}</div>
-                                          {a.context && <div className="honor-sub">{a.context.replace(/\s*\(\d{4}\)$/, "").trim()}</div>}
-                                          {a.years?.length > 0 && (
-                                            <div className="honor-years">
-                                              {a.years.map((yr: number) => (
-                                                <span key={yr} className={`yr yr-${tcl}`}>{yr}</span>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </div>
+                <div className="tier-groups">
+                  {sortedTiers.map(([tierCode, tierData]) => {
+                    const allCats     = Object.entries(tierData.categories);
+                    const lvl3Cats    = allCats.filter(([, rows]) => rows.some((r: any) => r.level === 3)).map(([cat]) => cat);
+                    const visibleCats = allCats.filter(([, rows]) => rows.some((r: any) => r.level <= (canLegacy ? 3 : 2)));
+                    const totalCount  = Object.values(tierData.categories).flat().length;
+                    const tcl = tierCode.toLowerCase();
+                    return (
+                      <details key={tierCode} className="tier-group" open>
+                        <summary className="tier-hdr" style={{ listStyle: "none" }}>
+                          <span className={`tier-badge b-${tcl}`}>{tierCode}</span>
+                          <span className="tier-name">{tierData.tier_name}</span>
+                          <span className="tier-count">{totalCount}</span>
+                          <span className="tier-chev">▾</span>
+                        </summary>
+                        <div className="tier-body">
+                          {visibleCats
+                            .sort((a, b) => ((a[1][0] as any)?.category_sort ?? 99) - ((b[1][0] as any)?.category_sort ?? 99))
+                            .map(([catName, rows]) => {
+                              const catIcon      = (rows[0] as any)?.category_icon ?? null;
+                              const filteredRows = (rows as any[]).filter((r: any) => r.level <= 2 || canLegacy);
+                              const grouped      = groupAchievementRows(filteredRows);
+                              return (
+                                <div key={catName}>
+                                  <div className="cat-hdr">{catName}</div>
+                                  {grouped.map((a: any, i: number) => (
+                                    <div key={i} className="honor-row">
+                                      {catIcon && <div className={`honor-icon ic-${tcl}`}>{catIcon}</div>}
+                                      <div className="honor-info">
+                                        <div className="honor-name">{a.achievement_name}</div>
+                                        {a.context && <div className="honor-sub">{a.context.replace(/\s*\(\d{4}\)$/, "").trim()}</div>}
+                                        {a.years?.length > 0 && (
+                                          <div className="honor-years">
+                                            {a.years.map((yr: number) => (
+                                              <span key={yr} className={`yr yr-${tcl}`}>{yr}</span>
+                                            ))}
+                                          </div>
+                                        )}
                                       </div>
-                                    ))}
-                                  </div>
-                                );
-                              })}
-                            {!canLegacy && lvl3Cats.length > 0 && (
-                              <div className="honor-locked-row">
-                                <span className="honor-locked-icon">🔒</span>
-                                <span className="honor-locked-text">{lvl3Cats.join(" · ")} — full detail available with The Legacy</span>
-                                <a href="/membership" className="honor-locked-cta">Upgrade →</a>
-                              </div>
-                            )}
-                          </div>
-                        </details>
-                      );
-                    })}
-                  </div>
-                </>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })}
+                          {!canLegacy && lvl3Cats.length > 0 && (
+                            <div className="honor-locked-row">
+                              <span className="honor-locked-icon">🔒</span>
+                              <span className="honor-locked-text">{lvl3Cats.join(" · ")} — full detail available with The Legacy</span>
+                              <a href="/membership" className="honor-locked-cta">Upgrade →</a>
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    );
+                  })}
+                </div>
               ) : (
                 <>
                   <div className="ach-chips">
